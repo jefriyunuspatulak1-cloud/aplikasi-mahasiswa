@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Mahasiswa</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f3f5f9; margin: 0; color: #222; }
+  header { background: #1f4e9c; color: #fff; padding: 18px 24px; }
+  header h1 { margin: 0; font-size: 22px; }
+  main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #fff; border-radius: 8px; padding: 18px; margin-bottom: 20px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  input { padding: 9px; border: 1px solid #bbb; border-radius: 5px; font-size: 14px; width: 100%; box-sizing: border-box; }
+  input[readonly] { background: #eee; }
+  button { padding: 9px 14px; border: 0; border-radius: 5px; cursor: pointer; font-size: 14px; color: #fff; background: #1f4e9c; }
+  button.grey { background: #777; }
+  button.green { background: #2e7d32; }
+  button.red { background: #c62828; }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 9px; border-bottom: 1px solid #ddd; text-align: left; }
+  th { background: #eaf0fb; }
+  .scroll { overflow-x: auto; }
+  #pesan { padding: 10px; border-radius: 5px; margin-bottom: 14px; display: none; }
+  .ok { background: #e3f4e4; color: #1b5e20; }
+  .err { background: #fde7e7; color: #b71c1c; }
+</style>
+</head>
+<body>
+<header><h1>Aplikasi Data Mahasiswa Berbasis Cloud</h1></header>
+<main>
+  <div id="pesan"></div>
+
+  <div class="card">
+    <h2 id="judulForm">Tambah Mahasiswa</h2>
+    <div class="grid">
+      <input id="nim" placeholder="NIM">
+      <input id="nama" placeholder="Nama">
+      <input id="prodi" placeholder="Program Studi">
+      <input id="semester" type="number" min="1" placeholder="Semester">
+      <input id="email" type="email" placeholder="Email">
+    </div>
+    <div class="row">
+      <button id="btnSimpan" class="green" onclick="simpan()">Simpan</button>
+      <button class="grey" onclick="resetForm()">Batal</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Daftar Mahasiswa</h2>
+    <div class="row" style="margin: 0 0 12px;">
+      <input id="keyword" placeholder="Cari berdasarkan NIM atau nama" style="max-width:320px;"
+             onkeydown="if(event.key==='Enter') cari()">
+      <button onclick="cari()">Cari</button>
+      <button class="grey" onclick="document.getElementById('keyword').value=''; muatData()">Tampilkan Semua</button>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>NIM</th><th>Nama</th><th>Prodi</th><th>Semester</th><th>Email</th><th>Aksi</th></tr>
+        </thead>
+        <tbody id="isiTabel"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script>
+  let dataSaatIni = [];
+  let modeEdit = false;
+
+  function esc(teks) {
+    const d = document.createElement("div");
+    d.textContent = teks;
+    return d.innerHTML;
+  }
+
+  function tampilPesan(teks, error) {
+    const el = document.getElementById("pesan");
+    el.textContent = teks;
+    el.className = error ? "err" : "ok";
+    el.style.display = "block";
+    setTimeout(() => { el.style.display = "none"; }, 4000);
+  }
+
+  function gambarTabel(data) {
+    dataSaatIni = data;
+    const tbody = document.getElementById("isiTabel");
+    if (data.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6">Data tidak ditemukan</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map((m, i) => `
+      <tr>
+        <td>${esc(m.nim)}</td>
+        <td>${esc(m.nama)}</td>
+        <td>${esc(m.prodi)}</td>
+        <td>${esc(String(m.semester))}</td>
+        <td>${esc(m.email)}</td>
+        <td>
+          <button onclick="editData(${i})">Edit</button>
+          <button class="red" onclick="hapus(${i})">Hapus</button>
+        </td>
+      </tr>`).join("");
+  }
+
+  async function muatData() {
+    try {
+      const res = await fetch("/mahasiswa");
+      gambarTabel(await res.json());
+    } catch (e) {
+      tampilPesan("Gagal mengambil data dari server", true);
+    }
+  }
+
+  async function cari() {
+    const kw = document.getElementById("keyword").value.trim();
+    if (!kw) return muatData();
+    try {
+      const res = await fetch("/cari?keyword=" + encodeURIComponent(kw));
+      gambarTabel(await res.json());
+    } catch (e) {
+      tampilPesan("Pencarian gagal", true);
+    }
+  }
+
+  async function simpan() {
+    const body = {
+      nim: document.getElementById("nim").value.trim(),
+      nama: document.getElementById("nama").value.trim(),
+      prodi: document.getElementById("prodi").value.trim(),
+      semester: document.getElementById("semester").value,
+      email: document.getElementById("email").value.trim()
+    };
+
+    const url = modeEdit ? "/mahasiswa/" + encodeURIComponent(body.nim) : "/mahasiswa";
+    const method = modeEdit ? "PUT" : "POST";
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const hasil = await res.json();
+      if (!res.ok) return tampilPesan(hasil.pesan || "Terjadi kesalahan", true);
+      tampilPesan(hasil.pesan, false);
+      resetForm();
+      muatData();
+    } catch (e) {
+      tampilPesan("Tidak dapat terhubung ke server", true);
+    }
+  }
+
+  function editData(i) {
+    const m = dataSaatIni[i];
+    modeEdit = true;
+    document.getElementById("judulForm").textContent = "Edit Mahasiswa";
+    document.getElementById("nim").value = m.nim;
+    document.getElementById("nim").readOnly = true;
+    document.getElementById("nama").value = m.nama;
+    document.getElementById("prodi").value = m.prodi;
+    document.getElementById("semester").value = m.semester;
+    document.getElementById("email").value = m.email;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function hapus(i) {
+    const m = dataSaatIni[i];
+    if (!confirm("Hapus data " + m.nama + " (" + m.nim + ")?")) return;
+    try {
+      const res = await fetch("/mahasiswa/" + encodeURIComponent(m.nim), { method: "DELETE" });
+      const hasil = await res.json();
+      tampilPesan(hasil.pesan, !res.ok);
+      muatData();
+    } catch (e) {
+      tampilPesan("Gagal menghapus data", true);
+    }
+  }
+
+  function resetForm() {
+    modeEdit = false;
+    document.getElementById("judulForm").textContent = "Tambah Mahasiswa";
+    ["nim", "nama", "prodi", "semester", "email"].forEach(id => {
+      document.getElementById(id).value = "";
+    });
+    document.getElementById("nim").readOnly = false;
+  }
+
+  muatData();
+</script>
+</body>
+</html>
